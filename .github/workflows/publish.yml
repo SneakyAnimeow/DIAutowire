@@ -1,0 +1,68 @@
+name: Publish to NuGet
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version to publish (e.g. 1.0.5)'
+        required: true
+        type: string
+
+concurrency:
+  group: nuget-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # required to request the GitHub OIDC token
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          # Tests target net10.0; the library itself targets net8.0.
+          dotnet-version: '10.0.x'
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION:-$GITHUB_REF_NAME}"
+          version="${version#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid package version '$version'"
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: dotnet test DIAutowire.Tests/DIAutowire.Tests.csproj -c Release
+
+      - name: Pack
+        run: dotnet pack DIAutowire.csproj -c Release -p:PackageVersion=${{ steps.version.outputs.value }} -o artifacts
+
+      # Exchanges the GitHub OIDC token for a temporary, single-use NuGet API key.
+      # Requires a Trusted Publishing policy on nuget.org for:
+      #   Repository Owner: SneakyAnimeow
+      #   Repository:       DIAutowire
+      #   Workflow File:    publish.yml
+      # and a repository variable NUGET_USER set to your nuget.org profile name.
+      - name: NuGet login (OIDC -> temporary API key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push to nuget.org
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json

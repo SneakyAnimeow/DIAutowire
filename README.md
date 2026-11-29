@@ -1,5 +1,8 @@
 # DIAutowire
 
+[![NuGet](https://img.shields.io/nuget/v/DIAutowire.svg)](https://www.nuget.org/packages/DIAutowire)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/DIAutowire.svg)](https://www.nuget.org/packages/DIAutowire)
+
 A source-generator-powered dependency injection autowiring library for .NET that removes boilerplate from DI registration and startup sequencing.
 
 ## Features
