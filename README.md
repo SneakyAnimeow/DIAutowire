@@ -9,7 +9,7 @@ A source-generator-powered dependency injection autowiring library for .NET that
 
 - **`[Autowire]`** — Source-generates DI registrations automatically
 - **`[DeclareDIComponentType]`** — Generates custom component-type attributes (e.g. `[Service]`, `[Repository]`)
-- **`[DIComponent]` / built-in types** — Triggers automatic interface generation (`IClassName`)
+- **`[DIComponent]` / built-in types** — Triggers `IClassName` generation when combined with `[Autowire]`
 - **`[Autorun]`** — Marks methods for execution at startup with priority control
 - **`ServiceResolver<T>`** — Helper for resolving services with named and scoped support
 
@@ -17,19 +17,17 @@ A source-generator-powered dependency injection autowiring library for .NET that
 
 ## Getting Started
 
-Reference both `DIAutowire` and `DISourceGenerator` (as an Analyzer) in your project:
-
-```xml
-<ItemGroup>
-  <ProjectReference Include="..\DIAutowire.csproj" />
-  <ProjectReference Include="..\DISourceGenerator\DISourceGenerator.csproj"
-                    OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-</ItemGroup>
+```bash
+dotnet add package DIAutowire
 ```
+
+The source generator ships inside the package as an analyzer, so there is nothing else to install.
 
 Register all autowired services and launch autorun methods in `Program.cs`:
 
 ```csharp
+using DIAutowire.Extensions;
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.DIAutowire(); // registers all [Autowire]-marked classes
 
@@ -39,28 +37,57 @@ await app.Services.LaunchAutorun(); // runs all [Autorun]-marked methods
 app.Run();
 ```
 
+> Working on DIAutowire itself? Reference the projects directly instead:
+>
+> ```xml
+> <ItemGroup>
+>   <ProjectReference Include="../DIAutowire.csproj" />
+>   <ProjectReference Include="../DISourceGenerator/DISourceGenerator.csproj"
+>                     OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+> </ItemGroup>
+> ```
+
 ---
 
 ## Autowiring
 
 ### `[Autowire]`
 
-Place on any `partial class` to register it with DI. The source generator creates an `IClassName` interface and emits an `AddScoped<IClassName, ClassName>()` (or other lifetime) call.
+Place on a class to register it with DI. Without a component-type attribute, the concrete class is registered and the class does **not** need to be `partial`.
 
 ```csharp
-[Autowire]                              // Scoped (default)
-[Autowire(ServiceLifetime.Singleton)]   // Singleton
-[Autowire(ServiceLifetime.Transient)]   // Transient
-[Autowire("my-impl")]                   // Named (keyed) — AddKeyedScoped
-[Autowire("my-impl", ServiceLifetime.Singleton)] // Named + lifetime
+[Autowire]                                       // Scoped (default)
+[Autowire(ServiceLifetime.Singleton)]            // Singleton
+[Autowire(ServiceLifetime.Transient)]            // Transient
+[Autowire("my-impl")]                            // Keyed, scoped
+[Autowire("my-impl", ServiceLifetime.Singleton)] // Keyed, singleton
 ```
 
-The class **must** be `partial` for the generated `IClassName` interface to be wired in automatically.
+```csharp
+[Autowire(ServiceLifetime.Scoped)]
+public class PaymentService
+{
+    public decimal ProcessPayment(decimal amount) => amount * 0.98m;
+}
+```
+
+The generated registration is:
+
+```csharp
+services.AddScoped<PaymentService>();
+```
+
+Keyed registrations use `AddKeyed*`, e.g. `services.AddKeyedScoped<PaymentService>("my-impl");`.
+
+### Interface generation
+
+To generate an `IClassName` interface and register the class against it, combine `[Autowire]` with a component-type attribute (`[DIComponent]`, `[Service]`, `[Component]`, `[Repository]`, or a custom type). The class **must** be `partial`.
 
 ```csharp
 /// <summary>
 /// Processes payment transactions.
 /// </summary>
+[Service]
 [Autowire(ServiceLifetime.Scoped)]
 public partial class PaymentService
 {
@@ -84,6 +111,8 @@ public interface IPaymentService
 public partial class PaymentService : IPaymentService { }
 ```
 
+and registers `services.AddScoped<IPaymentService, PaymentService>();` instead of the concrete type. Keyed registrations become `services.AddKeyedScoped<IPaymentService, PaymentService>("my-impl");`.
+
 > XML doc comments from the class and its members are automatically inherited by the generated interface.
 
 ---
@@ -100,7 +129,7 @@ Three component-type attributes are included out of the box:
 | `[Component]` | `DIComponentAttribute` |
 | `[Repository]` | `DIComponentAttribute` |
 
-These are semantic markers. When combined with `[Autowire]`, the class is both labelled and registered.
+These are semantic markers. When combined with `[Autowire]`, they trigger `IClassName` generation and register the class against that interface. The class must be `partial`.
 
 ```csharp
 [Service]
@@ -144,7 +173,7 @@ Marks a **method** to be automatically invoked during `LaunchAutorun()`. Discove
 
 ```csharp
 [Autowire(ServiceLifetime.Singleton)]
-public partial class CacheWarmupService
+public class CacheWarmupService
 {
     [Autorun(AutorunPriority.Critical)]
     public async Task WarmupCaches()
@@ -191,7 +220,7 @@ Registered automatically by `DIAutowire()` via `AddTransient(typeof(ServiceResol
 
 ```csharp
 [Autowire(ServiceLifetime.Singleton)]
-public partial class OrderProcessor
+public class OrderProcessor
 {
     private readonly IPaymentService _payment;
 
