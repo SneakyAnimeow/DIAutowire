@@ -1,6 +1,7 @@
 using DIAutowire.Attributes.Implementation;
 using DIAutowire.Attributes.Interface;
 using DIAutowire.Extensions;
+using DIAutowire.Tests.Generics.Support;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DIAutowire.Tests.Generics;
@@ -92,6 +93,15 @@ public class GeneratedGenericServiceImplementation<TEntity> : IGeneratedGenericS
     where TEntity : class
 {
     public TEntity? Value => default;
+}
+
+// Uses a type from a different namespace so the generated interface must inherit
+// the using directive from this file to use the short type name.
+[Service]
+[Autowire(ServiceLifetime.Transient)]
+public partial class ExternalTypeService
+{
+    public ExternalPayload Echo(ExternalPayload payload) => payload;
 }
 
 public class GenericAutowireTests
@@ -209,5 +219,21 @@ public class GenericAutowireTests
 
         // The class implementing the generated interface is only registered via it.
         Assert.Null(provider.GetService<GeneratedGenericServiceImplementation<GenericEntity>>());
+    }
+
+    [Fact]
+    public void DIAutowire_GeneratedInterfaceInheritsUsingDirectives()
+    {
+        var services = new ServiceCollection();
+        services.DIAutowire();
+        var provider = services.BuildServiceProvider();
+
+        var service = provider.GetService<IExternalTypeService>();
+
+        Assert.NotNull(service);
+        Assert.IsType<ExternalTypeService>(service);
+
+        var payload = new ExternalPayload { Value = "payload" };
+        Assert.Same(payload, service.Echo(payload));
     }
 }

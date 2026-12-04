@@ -115,6 +115,19 @@ and registers `services.AddScoped<IPaymentService, PaymentService>();` instead o
 
 > XML doc comments from the class and its members are automatically inherited by the generated interface.
 
+Generic classes keep their type parameters and constraints in the generated interface. The `using` directives in scope for the class are also copied into the generated file, so member signatures can keep using short type names:
+
+```csharp
+using Org.BouncyCastle.Crypto;
+
+[Service]
+[Autowire(ServiceLifetime.Singleton)]
+public partial class KeyService
+{
+    public AsymmetricKeyParameter GetKey() => ...;
+}
+```
+
 ---
 
 ## Component Types
